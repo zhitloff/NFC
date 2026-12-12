@@ -3,6 +3,8 @@ src-tauri/target/
 src-tauri/gen/
 src-tauri/WebView2Runtime/
 
+.idea/
+
 # distribution artifacts (portable exe, zip)
 /dist/
 /.tools/
