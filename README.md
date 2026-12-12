@@ -90,8 +90,27 @@ cargo test --workspace
 
 Скрипт делает release-сборку и кладёт готовый файл в
 `dist\windows\NetworkFileCommander.exe` — один exe, без инсталлятора, фронтенд
-вшит внутрь. Единственное требование на машине — WebView2 (в Windows 10/11
-уже установлен).
+вшит внутрь.
+
+Tauri рисует интерфейс через системный **WebView2**. В Windows 10 (1803+) и
+Windows 11 он уже есть. Если на машине его нет (LTSC, Server, урезанные сборки —
+приложение покажет «Could not find the WebView2 Runtime»), есть два пути:
+
+1. Поставить рантайм один раз — ~2 минуты:
+   <https://go.microsoft.com/fwlink/p/?LinkId=2124701>
+   либо тихо: `MicrosoftEdgeWebview2Setup.exe /silent /install`.
+
+2. Собрать полностью автономную папку: скачать **Fixed Version** runtime на
+   <https://developer.microsoft.com/microsoft-edge/webview2/>, распаковать cab
+   (`expand -F:* file.cab .`) и передать папку скрипту:
+
+   ```powershell
+   .\scripts\build-portable.ps1 -WebView2Runtime "C:\...\Microsoft.WebView2.FixedVersionRuntime.140.0.3485.44.x64"
+   ```
+
+   На выходе `dist\windows\` содержит `NetworkFileCommander.exe` и
+   `WebView2Runtime\` — эту папку можно копировать целиком, ничего не
+   устанавливая (около 180 МБ).
 
 ### Проверка «сам с собой»
 
