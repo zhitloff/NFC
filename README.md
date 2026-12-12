@@ -69,16 +69,29 @@ cd ui
 npm install
 
 cd ..
-npm --prefix ui run tauri dev
+.\ui\node_modules\.bin\tauri.cmd dev
 ```
 
 `@tauri-apps/cli` уже в devDependencies, отдельно ставить `cargo-tauri` не нужно.
+Запускать нужно из корня проекта (Tauri CLI ищет `src-tauri`), а фронтенд он
+поднимает сам в `ui/`.
 
 Для проверки без сборки Tauri:
 
 ```powershell
 cargo test --workspace
 ```
+
+### Портативная сборка под Windows
+
+```powershell
+.\scripts\build-portable.ps1
+```
+
+Скрипт делает release-сборку и кладёт готовый файл в
+`dist\windows\NetworkFileCommander.exe` — один exe, без инсталлятора, фронтенд
+вшит внутрь. Единственное требование на машине — WebView2 (в Windows 10/11
+уже установлен).
 
 ### Проверка «сам с собой»
 
