@@ -62,20 +62,30 @@
     }
   }
 
-  async function loadLocal(path: string) {
+  async function loadLocal(path: string, keepSelection = false) {
     localLoading = true;
+    const previous = localSelection;
     try {
       const response = await api.browseLocal(path);
       localPath = response.path;
       localParent = response.parent;
       localEntries = response.entries;
       localTotal = response.total;
-      localSelection = null;
+      localSelection =
+        keepSelection && previous
+          ? (response.entries.find((entry) => entry.path === previous.path) ?? null)
+          : null;
     } catch (err) {
       toast("error", `Не удалось прочитать каталог: ${err}`);
     } finally {
       localLoading = false;
     }
+  }
+
+  /** A peer may have written into the shared folder while we were away. */
+  function refreshOnFocus() {
+    void refreshDevices();
+    void loadLocal(localPath, true);
   }
 
   async function loadRemote(path: string) {
@@ -128,8 +138,13 @@
       return;
     }
     try {
-      const destination = await api.download(selectedFingerprint, remoteSelection.path);
-      toast("info", `Сохранено: ${destination}`);
+      const destination = await api.download(
+        selectedFingerprint,
+        remoteSelection.path,
+        localPath,
+      );
+      toast("info", `Скопировано: ${destination}`);
+      await loadLocal(localPath);
     } catch (err) {
       toast("error", String(err));
     }
@@ -219,6 +234,17 @@
         if (existing) {
           existing.status = "done";
           existing.done = existing.total;
+        } else {
+          // A tiny or empty file may finish before any progress event fires.
+          const created: Transfer = {
+            id: event.id,
+            direction: event.direction,
+            path: event.path,
+            done: 0,
+            total: 0,
+            status: "done",
+          };
+          transfers = [created, ...transfers].slice(0, 20);
         }
         break;
       }
@@ -268,6 +294,8 @@
     };
   });
 </script>
+
+<svelte:window onfocus={refreshOnFocus} />
 
 <div class="app">
   <header class="topbar">

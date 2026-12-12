@@ -10,8 +10,10 @@ use nfc_protocol::{BrowseResponse, FileEntry, PathError};
 use tokio::io::{AsyncRead, AsyncSeek, AsyncWrite};
 
 mod local;
+mod readonly;
 
 pub use local::LocalVfs;
+pub use readonly::ReadOnlyVfs;
 
 /// Read handle that can also seek, which the server needs for `Range`.
 ///

@@ -93,12 +93,12 @@ pub async fn download_file(
     state: State<'_, AppState>,
     fingerprint: String,
     remote_path: String,
+    dest_dir: String,
 ) -> CommandResult<String> {
     state
         .core
-        .download(&fingerprint, &remote_path)
+        .download(&fingerprint, &remote_path, &dest_dir)
         .await
-        .map(|path| path.display().to_string())
         .map_err(|err| err.to_string())
 }
 

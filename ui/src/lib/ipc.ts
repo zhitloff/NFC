@@ -25,8 +25,8 @@ export const api = {
   browsePeer: (fingerprint: string, path: string, offset = 0, limit = 500) =>
     invoke<BrowseResponse>("browse_peer", { fingerprint, path, offset, limit }),
 
-  download: (fingerprint: string, remotePath: string) =>
-    invoke<string>("download_file", { fingerprint, remotePath }),
+  download: (fingerprint: string, remotePath: string, destDir: string) =>
+    invoke<string>("download_file", { fingerprint, remotePath, destDir }),
 
   upload: (fingerprint: string, localPath: string, remoteDir: string) =>
     invoke<string>("upload_file", { fingerprint, localPath, remoteDir }),

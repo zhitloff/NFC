@@ -19,12 +19,19 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// Progress callback: `(done, total)`. Must be cheap and non-blocking.
 pub type ProgressFn = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
+/// How long a transfer may go without receiving a single byte before it is
+/// considered dead. Without this a silently dropped link leaves the UI stuck
+/// on a progress bar forever, with the invoke never resolving.
+const STALL_TIMEOUT: Duration = Duration::from_secs(45);
+
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
     #[error("http error: {0}")]
     Http(#[from] reqwest::Error),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("peer stopped sending data")]
+    Stalled,
     #[error("peer returned {status}: {message}")]
     Api {
         status: StatusCode,
@@ -44,6 +51,9 @@ impl PeerClient {
         let base = format!("http://{}", SocketAddr::new(addr, port));
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(4))
+            // Peers are addressed directly on the LAN; a corporate HTTP proxy
+            // from the environment must never intercept these requests.
+            .no_proxy()
             .user_agent(concat!("network-file-commander/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
@@ -151,6 +161,24 @@ impl PeerClient {
         dest: &Path,
         progress: Option<ProgressFn>,
     ) -> Result<u64, ClientError> {
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let file = tokio::fs::File::create(dest).await?;
+        self.download_to(remote_path, file, progress).await
+    }
+
+    /// Stream a remote file into any async writer. The core uses this to copy
+    /// into a [`nfc_vfs::Vfs`] instead of a raw path.
+    pub async fn download_to<W>(
+        &self,
+        remote_path: &str,
+        mut writer: W,
+        progress: Option<ProgressFn>,
+    ) -> Result<u64, ClientError>
+    where
+        W: tokio::io::AsyncWrite + Send + Unpin,
+    {
         let response = self
             .http
             .get(self.url("/download"))
@@ -160,21 +188,22 @@ impl PeerClient {
         let response = ensure_ok(response).await?;
         let total = response.content_length().unwrap_or(0);
 
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        let mut file = tokio::fs::File::create(dest).await?;
         let mut stream = response.bytes_stream();
         let mut done = 0u64;
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let next = match tokio::time::timeout(STALL_TIMEOUT, stream.next()).await {
+                Ok(next) => next,
+                Err(_) => return Err(ClientError::Stalled),
+            };
+            let Some(chunk) = next else { break };
             let chunk = chunk?;
-            file.write_all(&chunk).await?;
+            writer.write_all(&chunk).await?;
             done += chunk.len() as u64;
             if let Some(cb) = &progress {
                 cb(done, total);
             }
         }
-        file.flush().await?;
+        writer.flush().await?;
         Ok(done)
     }
 

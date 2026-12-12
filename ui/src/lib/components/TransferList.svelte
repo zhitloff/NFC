@@ -32,12 +32,15 @@
             class="fill"
             class:done={transfer.status === "done"}
             class:failed={transfer.status === "failed"}
-            style={`width: ${transfer.status === "active" ? percent(transfer) : 100}%`}
+            style={`width: ${transfer.status === "done" ? 100 : percent(transfer)}%`}
           ></div>
         </div>
-        <span class="status">
+        <span
+          class="status"
+          title={transfer.status === "failed" ? (transfer.error ?? "ошибка") : undefined}
+        >
           {#if transfer.status === "failed"}
-            ошибка
+            ошибка · {transfer.error ?? "неизвестная"}
           {:else if transfer.status === "done"}
             готово
           {:else}
@@ -109,5 +112,7 @@
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
     font-size: 11px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

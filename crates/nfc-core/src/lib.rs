@@ -11,11 +11,11 @@ use nfc_discovery::{
     DiscoveredDevice, Discovery, DiscoveryConfig, DiscoveryEvent,
 };
 use nfc_protocol::{
-    child_path, normalize_virtual_path, BrowseResponse, Capabilities, DeviceInfo, DeviceType,
-    EntryKind, FileEntry, PathError, PROTOCOL_VERSION, DEFAULT_PORT,
+    child_path, file_name_of, normalize_virtual_path, BrowseResponse, Capabilities, DeviceInfo,
+    DeviceType, EntryKind, FileEntry, PathError, PROTOCOL_VERSION, DEFAULT_PORT,
 };
 use nfc_server::Server;
-use nfc_vfs::{LocalVfs, Vfs, VfsError};
+use nfc_vfs::{LocalVfs, ReadOnlyVfs, Vfs, VfsError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, Mutex};
 use tokio::task::JoinHandle;
@@ -208,7 +208,7 @@ impl Core {
         }
 
         let config = self.config();
-        let vfs = self.vfs.read().unwrap().clone();
+        let vfs = self.server_vfs();
         let info = self.device_info();
 
         let server = Server::start(vfs, info, config.port).await?;
@@ -377,22 +377,15 @@ impl Core {
         Ok(client.metadata(path).await?)
     }
 
-    /// Download a remote file into `~/Downloads/NetworkFileCommander`.
+    /// Copy a remote file into `dest_dir`, a virtual path of the local VFS
+    /// (normally the folder the local panel is showing). Returns the virtual
+    /// path the file was written to.
     pub async fn download(
         &self,
         fingerprint: &str,
         remote_path: &str,
-    ) -> Result<PathBuf, CoreError> {
-        let client = self.client_for(fingerprint).await?;
-        let entry = client.metadata(remote_path).await?;
-        if entry.kind == EntryKind::Directory {
-            return Err(CoreError::NotAFile);
-        }
-
-        let dest_dir = downloads_dir().join("NetworkFileCommander");
-        tokio::fs::create_dir_all(&dest_dir).await?;
-        let dest = unique_destination(&dest_dir, &entry.name);
-
+        dest_dir: &str,
+    ) -> Result<String, CoreError> {
         let id = Uuid::new_v4().to_string();
         let progress = self.progress_fn(
             id.clone(),
@@ -400,23 +393,57 @@ impl Core {
             remote_path.to_string(),
         );
 
-        match client.download(remote_path, &dest, Some(progress)).await {
-            Ok(_) => {
+        // Every failure, including ones before the first byte is sent, must
+        // reach the UI: otherwise the only trace is a toast that disappears.
+        match self
+            .download_inner(fingerprint, remote_path, dest_dir, Some(progress))
+            .await
+        {
+            Ok(dest) => {
                 let _ = self.events.send(CoreEvent::TransferDone {
                     id,
                     direction: Direction::Download,
-                    path: dest.display().to_string(),
+                    path: dest.clone(),
                 });
                 Ok(dest)
             }
             Err(err) => {
-                let _ = tokio::fs::remove_file(&dest).await;
                 let _ = self.events.send(CoreEvent::TransferFailed {
                     id,
                     direction: Direction::Download,
                     path: remote_path.to_string(),
                     error: err.to_string(),
                 });
+                Err(err)
+            }
+        }
+    }
+
+    async fn download_inner(
+        &self,
+        fingerprint: &str,
+        remote_path: &str,
+        dest_dir: &str,
+        progress: Option<ProgressFn>,
+    ) -> Result<String, CoreError> {
+        let client = self.client_for(fingerprint).await?;
+        let entry = client.metadata(remote_path).await?;
+        if entry.kind == EntryKind::Directory {
+            return Err(CoreError::NotAFile);
+        }
+
+        let vfs = self.vfs.read().unwrap().clone();
+        let dest_dir = normalize_virtual_path(dest_dir)?;
+        let name = local_file_name(&entry.name);
+        let dest = unique_virtual_path(vfs.as_ref(), &dest_dir, &name).await?;
+
+        let writer = vfs.open_write(&dest, 0).await?;
+        match client.download_to(remote_path, writer, progress).await {
+            Ok(_) => Ok(dest),
+            Err(err) => {
+                // A failed download leaves a half-written file; remove it so
+                // "copy" never appears to have produced a broken file.
+                let _ = vfs.remove(&dest).await;
                 Err(err.into())
             }
         }
@@ -429,26 +456,16 @@ impl Core {
         local_path: &str,
         remote_dir: &str,
     ) -> Result<String, CoreError> {
-        let client = self.client_for(fingerprint).await?;
-        let vfs = self.vfs.read().unwrap().clone();
-        let entry = vfs.metadata(local_path).await?;
-        if entry.kind == EntryKind::Directory {
-            return Err(CoreError::NotAFile);
-        }
-        let reader = vfs.open_read(local_path).await?;
-
-        let remote_dir = normalize_virtual_path(remote_dir)?;
-        let remote_path = child_path(&remote_dir, &entry.name);
-
         let id = Uuid::new_v4().to_string();
-        let progress =
-            self.progress_fn(id.clone(), Direction::Upload, remote_path.clone());
+        // Until the target path is known, the local path names the transfer;
+        // for an upload the file name is the same on both sides.
+        let progress = self.progress_fn(id.clone(), Direction::Upload, local_path.to_string());
 
-        match client
-            .upload_reader(reader, entry.size, &remote_path, Some(progress))
+        match self
+            .upload_inner(fingerprint, local_path, remote_dir, Some(progress))
             .await
         {
-            Ok(_) => {
+            Ok(remote_path) => {
                 let _ = self.events.send(CoreEvent::TransferDone {
                     id,
                     direction: Direction::Upload,
@@ -460,12 +477,36 @@ impl Core {
                 let _ = self.events.send(CoreEvent::TransferFailed {
                     id,
                     direction: Direction::Upload,
-                    path: remote_path,
+                    path: local_path.to_string(),
                     error: err.to_string(),
                 });
-                Err(err.into())
+                Err(err)
             }
         }
+    }
+
+    async fn upload_inner(
+        &self,
+        fingerprint: &str,
+        local_path: &str,
+        remote_dir: &str,
+        progress: Option<ProgressFn>,
+    ) -> Result<String, CoreError> {
+        let client = self.client_for(fingerprint).await?;
+        let vfs = self.vfs.read().unwrap().clone();
+        let entry = vfs.metadata(local_path).await?;
+        if entry.kind == EntryKind::Directory {
+            return Err(CoreError::NotAFile);
+        }
+        let reader = vfs.open_read(local_path).await?;
+
+        let remote_dir = normalize_virtual_path(remote_dir)?;
+        let remote_path = child_path(&remote_dir, &entry.name);
+
+        client
+            .upload_reader(reader, entry.size, &remote_path, progress)
+            .await?;
+        Ok(remote_path)
     }
 
     async fn client_for(&self, fingerprint: &str) -> Result<PeerClient, CoreError> {
@@ -504,15 +545,23 @@ impl Core {
             });
         })
     }
+
+    /// VFS handed to the peer server: read-only when writes are disabled,
+    /// while the local panel keeps a writable backend.
+    fn server_vfs(&self) -> Arc<dyn Vfs> {
+        let vfs = self.vfs.read().unwrap().clone();
+        if self.config.read().unwrap().allow_writes {
+            vfs
+        } else {
+            Arc::new(ReadOnlyVfs::new(vfs))
+        }
+    }
 }
 
 fn build_vfs(config: &Config) -> Result<Arc<dyn Vfs>, CoreError> {
-    let vfs: Arc<dyn Vfs> = if config.allow_writes {
-        Arc::new(LocalVfs::new(&config.shared_root)?)
-    } else {
-        Arc::new(LocalVfs::read_only(&config.shared_root)?)
-    };
-    Ok(vfs)
+    // The desktop panel always writes into the shared folder; the
+    // `allow_writes` switch only governs peers, via `ReadOnlyVfs` above.
+    Ok(Arc::new(LocalVfs::new(&config.shared_root)?))
 }
 
 fn load_or_create_identity(dir: &Path) -> Result<Identity, CoreError> {
@@ -563,18 +612,39 @@ fn default_share_root() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir())
 }
 
-fn downloads_dir() -> PathBuf {
-    directories::UserDirs::new()
-        .and_then(|dirs| dirs.download_dir().map(|path| path.to_path_buf()))
-        .unwrap_or_else(std::env::temp_dir)
+/// A peer-supplied name reduced to something the local platform can store:
+/// one segment, no separators, no characters the virtual path layer rejects.
+fn local_file_name(remote_name: &str) -> String {
+    let name = file_name_of(remote_name);
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c == '/' || c == '\\' || c == ':' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    match cleaned.as_str() {
+        "" | "." | ".." => "download".to_string(),
+        _ => cleaned,
+    }
 }
 
-/// Never overwrite an existing download: `report.pdf` becomes `report (1).pdf`.
-fn unique_destination(dir: &Path, name: &str) -> PathBuf {
-    let candidate = dir.join(name);
-    if !candidate.exists() {
-        return candidate;
+/// Never overwrite: `report.pdf` becomes `report (1).pdf`.
+async fn unique_virtual_path(
+    vfs: &dyn Vfs,
+    dir: &str,
+    name: &str,
+) -> Result<String, CoreError> {
+    let candidate = child_path(dir, name);
+    match vfs.metadata(&candidate).await {
+        Err(VfsError::NotFound) => return Ok(candidate),
+        Err(err) => return Err(err.into()),
+        Ok(_) => {}
     }
+
     let (stem, extension) = match name.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() => (stem, Some(extension)),
         _ => (name, None),
@@ -584,36 +654,45 @@ fn unique_destination(dir: &Path, name: &str) -> PathBuf {
             Some(extension) => format!("{stem} ({index}).{extension}"),
             None => format!("{stem} ({index})"),
         };
-        let candidate = dir.join(file_name);
-        if !candidate.exists() {
-            return candidate;
+        let candidate = child_path(dir, &file_name);
+        match vfs.metadata(&candidate).await {
+            Err(VfsError::NotFound) => return Ok(candidate),
+            Err(err) => return Err(err.into()),
+            Ok(_) => continue,
         }
     }
-    dir.join(format!("{name}.{}", Uuid::new_v4()))
+    Ok(child_path(dir, &format!("{name}.{}", Uuid::new_v4())))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn unique_destination_uses_counter() {
+    #[tokio::test]
+    async fn unique_virtual_path_uses_counter() {
         let dir = std::env::temp_dir().join(format!("nfc-core-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), b"x").unwrap();
+        let vfs: Arc<dyn Vfs> = Arc::new(LocalVfs::new(&dir).unwrap());
+
         assert_eq!(
-            unique_destination(&dir, "a.txt")
-                .file_name()
-                .and_then(|name| name.to_str()),
-            Some("a (1).txt")
+            unique_virtual_path(vfs.as_ref(), "/", "a.txt").await.unwrap(),
+            "/a (1).txt"
         );
         assert_eq!(
-            unique_destination(&dir, "b.txt")
-                .file_name()
-                .and_then(|name| name.to_str()),
-            Some("b.txt")
+            unique_virtual_path(vfs.as_ref(), "/", "b.txt").await.unwrap(),
+            "/b.txt"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitizes_remote_names() {
+        assert_eq!(local_file_name("report.pdf"), "report.pdf");
+        assert_eq!(local_file_name("/nested/report.pdf"), "report.pdf");
+        assert_eq!(local_file_name("a:b\\c.txt"), "a_b_c.txt");
+        assert_eq!(local_file_name(".."), "download");
+        assert_eq!(local_file_name(""), "download");
     }
 
     #[test]
