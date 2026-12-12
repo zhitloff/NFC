@@ -127,6 +127,7 @@ pub struct ServerStatus {
     pub writable: bool,
     pub alias: String,
     pub fingerprint: String,
+    pub version: String,
 }
 
 /// The application core. Cheap to clone through an `Arc`.
@@ -297,6 +298,7 @@ impl Core {
             writable: config.allow_writes,
             alias: config.alias.clone(),
             fingerprint: self.identity.fingerprint.clone(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
         }
     }
 

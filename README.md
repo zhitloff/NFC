@@ -82,35 +82,60 @@ cd ..
 cargo test --workspace
 ```
 
-### Портативная сборка под Windows
+### Версионирование
+
+Источник истины — `version` в `[workspace.package]` файла `Cargo.toml`. Скрипт
+держит в синхроне `src-tauri/tauri.conf.json` и `ui/package.json`:
 
 ```powershell
+.\scripts\version.ps1              # показать версии и проверить совпадение
+.\scripts\version.ps1 -Set 0.2.0   # поднять версию везде
+```
+
+Версия попадает в имя exe/установщика, в метаданные файла Windows, в `build-info.txt`
+рядом с дистрибутивом и в шапку интерфейса (`v0.1.0`). Сборка падает, если версии
+расходятся.
+
+### Сборка дистрибутива
+
+```powershell
+# установщик: один файл ~5 МБ, ставится в профиль пользователя без прав админа
+.\scripts\build-portable.ps1 -Installer
+
+# либо просто переносимый exe ~15 МБ (WebView2 должен быть в системе)
 .\scripts\build-portable.ps1
 ```
 
-Скрипт делает release-сборку и кладёт готовый файл в
-`dist\windows\NetworkFileCommander.exe` — один exe, без инсталлятора, фронтенд
-вшит внутрь.
+Установщик содержит бутстрап WebView2: на целевой машине он скачивает и ставит
+рантайм только если того нет в системе (нужен интернет один раз). На Windows
+10/11 рантайм обычно уже присутствует, и установка проходит офлайн.
 
-Tauri рисует интерфейс через системный **WebView2**. В Windows 10 (1803+) и
-Windows 11 он уже есть. Если на машине его нет (LTSC, Server, урезанные сборки —
-приложение покажет «Could not find the WebView2 Runtime»), есть два пути:
+Результат в `dist\`:
 
-1. Поставить рантайм один раз — ~2 минуты:
-   <https://go.microsoft.com/fwlink/p/?LinkId=2124701>
-   либо тихо: `MicrosoftEdgeWebview2Setup.exe /silent /install`.
+| Файл | Размер | Что это |
+|---|---|---|
+| `NetworkFileCommander-<ver>-x64-setup.exe` | ~5 МБ | установщик NSIS, per-user, WebView2-бутстрап внутри |
+| `NetworkFileCommander-<ver>-x64.exe` | ~15 МБ | один exe без установки, нужен системный WebView2 |
 
-2. Собрать полностью автономную папку: скачать **Fixed Version** runtime на
-   <https://developer.microsoft.com/microsoft-edge/webview2/>, распаковать cab
-   (`expand -F:* file.cab .`) и передать папку скрипту:
+Рядом создаётся `build-info.txt` с версией, датой и типом сборки.
 
-   ```powershell
-   .\scripts\build-portable.ps1 -WebView2Runtime "C:\...\Microsoft.WebView2.FixedVersionRuntime.140.0.3485.44.x64"
-   ```
+#### Полностью офлайн (большой вариант)
 
-   На выходе `dist\windows\` содержит `NetworkFileCommander.exe` и
-   `WebView2Runtime\` — эту папку можно копировать целиком, ничего не
-   устанавливая (около 180 МБ).
+Если на целевой машине нет интернета и нет WebView2, можно вложить рантайм
+внутрь — дистрибутив вырастет примерно до 400 МБ:
+
+```powershell
+.\scripts\fetch-webview2.ps1        # скачает официальный Fixed Version (~420 МБ)
+.\scripts\build-portable.ps1 -Installer -WebView2Runtime <папка из вывода>
+```
+
+Без `-Installer` тот же флаг даёт переносимую папку `...-portable\` с
+`WebView2Runtime\` рядом с exe.
+
+Tauri рисует интерфейс через **WebView2**. В Windows 10 (1803+) и Windows 11 он
+есть из коробки. Если на машине его нет (LTSC, Server, урезанные сборки —
+«Could not find the WebView2 Runtime»), используйте установщик: он поставит
+рантайм сам.
 
 ### Проверка «сам с собой»
 

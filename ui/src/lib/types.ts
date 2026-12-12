@@ -51,6 +51,7 @@ export interface ServerStatus {
   writable: boolean;
   alias: string;
   fingerprint: string;
+  version: string;
 }
 
 export interface Config {

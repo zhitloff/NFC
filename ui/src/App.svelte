@@ -274,7 +274,7 @@
     <div class="brand">
       <span class="logo">NFC</span>
       <div class="titles">
-        <strong>Network File Commander</strong>
+        <strong>Network File Commander<span class="version">v{status?.version ?? "…"}</span></strong>
         <span class="muted">
           {identity?.alias ?? "…"}
           {#if identity?.deviceModel}· {identity.deviceModel}{/if}
@@ -415,6 +415,18 @@
   .titles strong {
     font-size: 13px;
     letter-spacing: 0.01em;
+  }
+
+  .version {
+    margin-left: 8px;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 6px;
+    vertical-align: 1px;
   }
 
   .titles .muted {
