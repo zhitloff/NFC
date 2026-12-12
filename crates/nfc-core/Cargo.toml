@@ -1,0 +1,20 @@
+[package]
+name = "nfc-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nfc-protocol.workspace = true
+nfc-vfs.workspace = true
+nfc-discovery.workspace = true
+nfc-server.workspace = true
+nfc-client.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+gethostname.workspace = true
+directories.workspace = true

@@ -1,0 +1,59 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/nfc-protocol",
+  "crates/nfc-vfs",
+  "crates/nfc-discovery",
+  "crates/nfc-server",
+  "crates/nfc-client",
+  "crates/nfc-core",
+  "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+async-trait = "0.1"
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "net",
+  "fs",
+  "io-util",
+  "sync",
+  "time",
+] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+bytes = "1"
+axum = "0.8"
+tower-http = { version = "0.6", features = ["trace"] }
+reqwest = { version = "0.12", default-features = false, features = [
+  "json",
+  "stream",
+  "rustls-tls",
+] }
+socket2 = "0.5"
+uuid = { version = "1", features = ["v4"] }
+gethostname = "0.5"
+directories = "5"
+
+# internal crates
+nfc-protocol = { path = "crates/nfc-protocol" }
+nfc-vfs = { path = "crates/nfc-vfs" }
+nfc-discovery = { path = "crates/nfc-discovery" }
+nfc-server = { path = "crates/nfc-server" }
+nfc-client = { path = "crates/nfc-client" }
+nfc-core = { path = "crates/nfc-core" }
+
+[profile.dev]
+# Tauri dev builds are noticeably lighter with some optimization on deps.
+opt-level = 0

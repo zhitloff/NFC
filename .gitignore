@@ -1,0 +1,11 @@
+target/
+src-tauri/target/
+src-tauri/gen/
+
+ui/node_modules/
+ui/dist/
+ui/.vite/
+
+*.log
+.DS_Store
+Thumbs.db
