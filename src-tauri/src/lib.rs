@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nfc_core::Core;
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 /// State shared with every Tauri command.
 pub struct AppState {

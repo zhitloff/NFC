@@ -5,22 +5,24 @@
 //! implementation and iOS a security-scoped bookmark implementation, without
 //! touching the protocol or the server.
 
-use std::pin::Pin;
-
 use async_trait::async_trait;
 use nfc_protocol::{BrowseResponse, FileEntry, PathError};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncSeek, AsyncWrite};
 
 mod local;
 
 pub use local::LocalVfs;
 
-/// A read/write handle. `Unpin` is required so it can be streamed.
-pub type ReadHandle = Box<dyn AsyncRead + Send + Unpin>;
-pub type WriteHandle = Box<dyn AsyncWrite + Send + Unpin>;
+/// Read handle that can also seek, which the server needs for `Range`.
+///
+/// A trait object cannot combine two non-auto traits (`dyn AsyncRead + AsyncSeek`
+/// is rejected), so the bounds are folded into one helper trait.
+pub trait ReadSeek: AsyncRead + AsyncSeek + Send + Unpin {}
+impl<T: AsyncRead + AsyncSeek + Send + Unpin> ReadSeek for T {}
 
-/// Marker type that keeps the trait object usable from generic code.
-pub type DynRead = Pin<Box<dyn AsyncRead + Send>>;
+/// A read/seek handle. `Unpin` is required so it can be streamed.
+pub type ReadHandle = Box<dyn ReadSeek>;
+pub type WriteHandle = Box<dyn AsyncWrite + Send + Unpin>;
 
 /// A mount point shown in the UI (drive, share, or platform folder).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

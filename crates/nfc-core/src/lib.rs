@@ -260,10 +260,12 @@ impl Core {
 
     pub async fn stop(&self) {
         let _guard = self.lifecycle.lock().await;
-        if let Some(task) = self.discovery_task.lock().await.take() {
+        let task = self.discovery_task.lock().await.take();
+        if let Some(task) = task {
             task.abort();
         }
-        if let Some(discovery) = self.discovery.lock().await.take() {
+        let discovery = self.discovery.lock().await.take();
+        if let Some(discovery) = discovery {
             // Tell the UI that every known peer is gone, otherwise the chip
             // list stays stale after the server is stopped.
             for device in discovery.snapshot() {
@@ -273,7 +275,8 @@ impl Core {
             }
             discovery.stop();
         }
-        if let Some(server) = self.server.lock().await.take() {
+        let server = self.server.lock().await.take();
+        if let Some(server) = server {
             server.stop().await;
         }
         tracing::info!("core stopped");
