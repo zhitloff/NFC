@@ -2104,7 +2104,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nfc-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "nfc-core",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "nfc-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "futures-util",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "nfc-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "gethostname",
@@ -2155,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "nfc-discovery"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "if-addrs",
  "nfc-protocol",
@@ -2169,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "nfc-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2178,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "nfc-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -2196,7 +2196,7 @@ dependencies = [
 
 [[package]]
 name = "nfc-vfs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "nfc-protocol",
